@@ -1,0 +1,11 @@
+# Build for the eagles-shorts cron service only (Railway: RAILWAY_DOCKERFILE_PATH=Dockerfile.shorts).
+# The web service keeps building with Railpack from requirements.txt alone.
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ffmpeg build-essential pkg-config libcairo2-dev libpango1.0-dev \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements.txt requirements-shorts.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-shorts.txt
+COPY . .
+CMD ["python", "-m", "shorts.run", "--team", "eagles", "--auto", "--publish", "--out", "/tmp"]

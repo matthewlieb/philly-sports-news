@@ -1,0 +1,4 @@
+# Shorts-only extras (installed by Dockerfile.shorts): animated data charts and NFL play-by-play
+manim==0.22.1
+nflreadpy==0.1.5
+polars>=1.0

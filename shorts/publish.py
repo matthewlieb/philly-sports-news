@@ -31,6 +31,15 @@ def _email_line(team: str) -> str:
 def _texts(script: dict, team: str, day: str) -> tuple[str, str, list[str]]:
     hashtags = [h if h.startswith("#") else f"#{h}" for h in script.get("hashtags") or []][:5]
     title = script["title"].strip()[:100]
+    if script.get("kind") == "numbers":
+        description = (
+            f"{script.get('caption', '').strip()}\n\n"
+            "Data: nflverse play-by-play (EPA from the nflfastR model).\n"
+            f"Daily {TEAMS[team]['name']} news: {team_url(team)}\n"
+            + _email_line(team) +
+            "\nNarration is AI-generated.\n\n" + " ".join(hashtags)
+        )
+        return title, description, hashtags
     if script.get("kind") == "picks":
         description = (
             f"{script.get('caption', '').strip()}\n\n"

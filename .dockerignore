@@ -1,0 +1,9 @@
+.git
+.venv
+.venv-icloud-old.nosync
+__pycache__
+*.pyc
+.specstory
+research_notes
+reports
+docs

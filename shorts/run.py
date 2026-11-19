@@ -13,6 +13,7 @@
   weekly    off unless SHORTS_WEEKLY is set: =picks for "call the score" (shorts/picks_video.py), =quiz for three
             verified trivia questions (shorts/quiz.py), Thursdays from noon ET
 A morning video is skipped when the material has nothing the recent videos didn't cover.
+  numbers   once per game, the morning after its play-by-play lands: an animated data story (shorts/numbers.py)
 Instagram carousels only post with SHORTS_CAROUSELS set.
 """
 import argparse
@@ -206,6 +207,8 @@ def main():
                 _breaking(args, team, day, snapshot)
             if not kind:
                 _weekly(args, team, day)
+            if not kind:
+                _numbers(args, team, snapshot)
         return
     if kind == "postgame":
         snapshot = team_snapshot(team)
@@ -214,6 +217,41 @@ def main():
 
 QUIZ_WEEKDAY, QUIZ_HOUR = 3, 12  # Thursdays from noon ET
 PICKS_MIN_LEAD_HOURS = 24  # leave fans a day to enter before kickoff
+
+
+def _numbers(args, team: str, snapshot: dict) -> None:
+    """The weekly "By the Numbers" chart video (shorts/numbers.py), once per game, from the morning after the game's
+    play-by-play lands in nflverse (it updates nightly) until four days after kickoff. SHORTS_NUMBERS=0 turns it off."""
+    from lib import nfldata
+    from shorts import numbers
+
+    game = (snapshot or {}).get("last_game")
+    if (os.environ.get("SHORTS_NUMBERS", "1") == "0" or team not in nfldata.TEAM_ABBR or not game or not game["completed"]
+            or not 10 <= hours_since(game["kickoff_utc"]) <= 96 or datetime.now(briefs.EASTERN).hour < 9):
+        return
+    posted_key = store.key("shorts", team, "numbers", game["id"])
+    if store.client().get(posted_key):
+        return
+    kickoff = datetime.fromisoformat(game["kickoff_utc"]).astimezone(briefs.EASTERN)
+    season = kickoff.year if kickoff.month >= 3 else kickoff.year - 1
+    try:
+        if nfldata.latest_game_date(season, team) != kickoff.strftime("%Y-%m-%d"):
+            print("Numbers video: last game's play-by-play isn't in nflverse yet.")
+            return
+        script, spec = numbers.write(team, season)
+        video = numbers.render(spec, script, Path(args.out) / f"{team}-numbers-{game['id']}.mp4")
+    except Exception as e:
+        print(f"Numbers video failed: {e}")
+        return
+    print(json.dumps({k: script[k] for k in ("angle_id", "lines", "title")}, indent=1))
+    if not args.publish:
+        return
+    from shorts.publish import publish_all
+    results = publish_all(video, script, team, kickoff.strftime("%Y-%m-%d"))
+    print(json.dumps(results, indent=1))
+    if any(r.get("id") for r in results.values()):
+        store.client().set(posted_key, json.dumps(results), ex=30 * 86400)
+        numbers.record(team, script)
 
 
 def _weekly(args, team: str, day: str) -> None:
