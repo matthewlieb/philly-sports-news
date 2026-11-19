@@ -10,8 +10,9 @@
   postgame  4.5 to 20 hours after kickoff of a finished game that hasn't had one: refreshes today's
             brief with the recaps, then makes a result-first video
   breaking  when neither is due: a major new development nobody has covered (see shorts/breaking.py)
-  picks     Thursdays from noon ET: "call the score" for the next game, pointing to /picks (shorts/picks_video.py);
-            SHORTS_WEEKLY=quiz swaps back to three verified trivia questions (shorts/quiz.py)
+  weekly    off unless SHORTS_WEEKLY is set: =picks for "call the score" (shorts/picks_video.py), =quiz for three
+            verified trivia questions (shorts/quiz.py), Thursdays from noon ET
+A morning video is skipped when the material has nothing the recent videos didn't cover.
 Instagram carousels only post with SHORTS_CAROUSELS set.
 """
 import argparse
@@ -32,7 +33,7 @@ from lib.espn import hours_since, team_snapshot  # noqa: E402
 from lib.teams import TEAMS  # noqa: E402
 from shorts.photos import beat_photos  # noqa: E402
 from shorts.render import render  # noqa: E402
-from shorts.script import write_script  # noqa: E402
+from shorts.script import NothingNew, write_script  # noqa: E402
 from shorts.host import HOSTS  # noqa: E402
 from shorts.voice import narrate  # noqa: E402
 
@@ -40,11 +41,11 @@ POSTGAME_WINDOW_HOURS = (4.5, 20)
 MORNING_HOUR = 7  # a postgame brief refresh after a night game must not trigger the morning video at 1am
 
 
-def _recent_hooks(team: str, limit: int = 4) -> list[str]:
+def _recent_hooks(team: str, limit: int = 6) -> list[str]:
     r = store.client()
     hooks = []
     for day in briefs.brief_dates(team, limit=4):
-        for kind in ("postgame", "morning"):
+        for kind in ("postgame", "morning", "breaking"):
             if raw := r.get(store.key("shortscript", team, day, kind)):
                 hooks.append(f"{day} {kind}: {json.loads(raw).get('hook_text', '')}")
     return hooks[:limit]
@@ -65,10 +66,9 @@ SPOKEN_ASK = "Tell me in the comments, and get the free daily email at the link 
 
 
 def _spoken_ask(day: str, kind: str) -> bool:
-    """Half the videos end by saying the newsletter ask out loud, alternating by day (and flipped for postgame and
-    breaking videos), so retention and signups can be compared with the silent half. SHORTS_SPOKEN_ASK=0 turns it
-    off, =1 says it on every video."""
-    setting = os.environ.get("SHORTS_SPOKEN_ASK", "ab")
+    """Off by default: spoken-ask videos drew fewer views than silent ones (Nov 2-16) and no signups.
+    SHORTS_SPOKEN_ASK=ab alternates by day again, =1 says it on every video."""
+    setting = os.environ.get("SHORTS_SPOKEN_ASK", "0")
     if setting in ("0", "1"):
         return setting == "1"
     return (datetime.fromisoformat(day).toordinal() + (kind != "morning")) % 2 == 0
@@ -217,10 +217,12 @@ PICKS_MIN_LEAD_HOURS = 24  # leave fans a day to enter before kickoff
 
 
 def _weekly(args, team: str, day: str) -> None:
-    """The Thursday video: pick the score (SHORTS_WEEKLY=quiz brings back trivia)."""
-    if os.environ.get("SHORTS_WEEKLY", "picks") == "quiz" or team != picks.TEAM:
+    """The Thursday video, off by default (pick-the-score drew 2 and 27 views, trivia 86 to 129).
+    SHORTS_WEEKLY=quiz or =picks turns one back on."""
+    weekly = os.environ.get("SHORTS_WEEKLY", "")
+    if weekly == "quiz":
         _quiz(args, team, day)
-    else:
+    elif weekly == "picks" and team == picks.TEAM:
         _picks(args, team, day)
 
 
@@ -303,7 +305,13 @@ def _video(args, team: str, day: str, kind: str, snapshot: dict | None) -> None:
         print(f"Already published the {kind} video for {team} {day}.")
         return
 
-    video, script = make_short(team, day, Path(args.out), kind, snapshot, args.script)
+    try:
+        video, script = make_short(team, day, Path(args.out), kind, snapshot, args.script)
+    except NothingNew as e:
+        print(f"Skipping the {kind} video: {e}")
+        if args.publish:  # so the half-hourly runs don't ask again all day
+            store.client().set(posted_key, json.dumps({"skipped": str(e)}))
+        return
     store.client().set(store.key("shortscript", team, day, kind), json.dumps(script), ex=30 * 86400)
     if not args.publish:
         return

@@ -44,6 +44,11 @@ On-screen hook (hook_text): 1 to 4 words, max 18 characters, shown huge over the
 It states the stakes, not a summary: "HURTS TO IR", "MCKEE STARTS", "TRADE SAQUON?", "2-3 AND SLIPPING", "NEW REPORT".
 A question mark only for a real open question or a rumor.
 
+Concrete beats vague (our own numbers: "Joe Milton gets his first start" drew 978 views, "The Eagles keep shuffling the
+roster" drew 73). The hook, hook_text and title must name a specific player or coach and a concrete event: signed,
+released, traded, starts, ruled out, returns, a score, a number. Never lead with mood words like "keeps shuffling",
+"reset", "pressure is rising", "under the microscope", "changes everything", "trade whispers", "slide keeps going".
+
 Also write:
 - title: under 70 characters. Lead with tension or stakes the way the best sports Shorts do ("Hurts to IR changes
   everything for the Eagles", "Is this Sirianni's last chance?", "Why the Eagles keep losing late"), never a flat
@@ -86,13 +91,20 @@ the news to the outlet or reporter that broke it ("per ESPN's Adam Schefter") wh
 starts with "🚨"."""
 
 
+class NothingNew(Exception):
+    """The morning material has nothing the recent videos didn't already cover."""
+
+
 def write_script(team: str, brief: dict | None, snapshot: dict, postgame: bool = False, recent_hooks: list[str] = (),
                  breaking: str | None = None) -> dict:
     """Script from today's brief, or (breaking) from the reporting on one breaking story."""
     t = TEAMS[team]
     system = _SYSTEM.format(team=t["full_name"], name=t["name"]) + (_POSTGAME if postgame else "") + (_BREAKING if breaking else "")
-    recent = ("\n\nRecent videos led with these; don't open the same way unless something new happened:\n"
-              + "\n".join(f"- {h}" for h in recent_hooks)) if recent_hooks else ""
+    recent = ("\n\nRecent videos led with these. Don't reuse their angle, stat or player as the hook unless there is a"
+              " new development about it:\n" + "\n".join(f"- {h}" for h in recent_hooks)) if recent_hooks else ""
+    if not (postgame or breaking):
+        recent += ("\n\nIf the material has no concrete development that the recent videos didn't already cover, return"
+                   ' {"skip": true, "reason": "..."} instead of a script. A skipped day beats a vague video.')
     material = breaking or _brief_block(brief)
     messages = [
         {"role": "system", "content": system},
@@ -106,6 +118,8 @@ def write_script(team: str, brief: dict | None, snapshot: dict, postgame: bool =
         )
         raw = resp.choices[0].message.content or "{}"
         script = json.loads(raw)
+        if script.get("skip") and not (postgame or breaking):
+            raise NothingNew(script.get("reason") or "no new development")
         words = _spoken_words(script)
         asks = (((script.get("beats") or [{}])[-1].get("say") or "").rstrip().endswith("?"))
         if words <= MAX_WORDS and asks:
