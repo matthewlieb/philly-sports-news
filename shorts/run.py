@@ -227,8 +227,11 @@ def _numbers(args, team: str, snapshot: dict) -> None:
 
     game = (snapshot or {}).get("last_game")
     if (os.environ.get("SHORTS_NUMBERS", "1") == "0" or team not in nfldata.TEAM_ABBR or not game or not game["completed"]
-            or not 10 <= hours_since(game["kickoff_utc"]) <= 96 or datetime.now(briefs.EASTERN).hour < 9):
+            or not 10 <= hours_since(game["kickoff_utc"]) <= 96):
         return
+    now = datetime.now(briefs.EASTERN)
+    if now.date() <= datetime.fromisoformat(game["kickoff_utc"]).astimezone(briefs.EASTERN).date() or not 9 <= now.hour < 21:
+        return  # the morning after at the earliest, never late at night (a game-night 11pm post drew 37 views)
     posted_key = store.key("shorts", team, "numbers", game["id"])
     if store.client().get(posted_key):
         return
